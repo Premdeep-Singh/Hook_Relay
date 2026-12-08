@@ -1,0 +1,8 @@
+logging:
+  level:
+    com.hookrelay: DEBUG
+    org.springframework.security: INFO
+
+hookrelay:
+  security:
+    allow-private-destinations: ${HOOKRELAY_ALLOW_PRIVATE_DESTINATIONS:false}

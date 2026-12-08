@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hookrelay-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hookrelay}
+      POSTGRES_USER: ${POSTGRES_USER:-hookrelay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hookrelay_secret}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - hookrelay_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hookrelay} -d ${POSTGRES_DB:-hookrelay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  hook-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hookrelay-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-hookrelay}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-hookrelay}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-hookrelay_secret}
+      HOOKRELAY_ADMIN_USERNAME: ${HOOKRELAY_ADMIN_USERNAME:-admin}
+      HOOKRELAY_ADMIN_PASSWORD: ${HOOKRELAY_ADMIN_PASSWORD:-changeme_admin_password}
+      HOOKRELAY_WORKERS: ${HOOKRELAY_WORKERS:-10}
+      HOOKRELAY_POLL_INTERVAL_MS: ${HOOKRELAY_POLL_INTERVAL_MS:-1000}
+      HOOKRELAY_CONNECT_TIMEOUT_MS: ${HOOKRELAY_CONNECT_TIMEOUT_MS:-5000}
+      HOOKRELAY_REQUEST_TIMEOUT_MS: ${HOOKRELAY_REQUEST_TIMEOUT_MS:-10000}
+      HOOKRELAY_LEASE_SECONDS: ${HOOKRELAY_LEASE_SECONDS:-60}
+      HOOKRELAY_MAX_PAYLOAD_BYTES: ${HOOKRELAY_MAX_PAYLOAD_BYTES:-1048576}
+      HOOKRELAY_MAX_QUEUE_SIZE: ${HOOKRELAY_MAX_QUEUE_SIZE:-100000}
+      HOOKRELAY_DEFAULT_MAX_ATTEMPTS: ${HOOKRELAY_DEFAULT_MAX_ATTEMPTS:-5}
+      HOOKRELAY_DEFAULT_INITIAL_RETRY_DELAY_MS: ${HOOKRELAY_DEFAULT_INITIAL_RETRY_DELAY_MS:-10000}
+      HOOKRELAY_DEFAULT_MAX_RETRY_DELAY_MS: ${HOOKRELAY_DEFAULT_MAX_RETRY_DELAY_MS:-1800000}
+      HOOKRELAY_DEFAULT_RETENTION_SECONDS: ${HOOKRELAY_DEFAULT_RETENTION_SECONDS:-86400}
+      HOOKRELAY_COMPLETED_RETENTION_DAYS: ${HOOKRELAY_COMPLETED_RETENTION_DAYS:-7}
+      HOOKRELAY_DLQ_RETENTION_DAYS: ${HOOKRELAY_DLQ_RETENTION_DAYS:-30}
+      HOOKRELAY_ALLOW_PRIVATE_DESTINATIONS: ${HOOKRELAY_ALLOW_PRIVATE_DESTINATIONS:-false}
+      HOOKRELAY_RATE_LIMIT_REQUESTS_PER_SECOND: ${HOOKRELAY_RATE_LIMIT_REQUESTS_PER_SECOND:-100}
+      HOOKRELAY_RATE_LIMIT_BURST: ${HOOKRELAY_RATE_LIMIT_BURST:-200}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  hookrelay_pgdata:

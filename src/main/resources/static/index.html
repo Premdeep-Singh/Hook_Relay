@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hook Relay — Operations Dashboard</title>
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<div id="authOverlay" class="modal-backdrop hidden">
+    <div class="modal-card auth-card">
+        <h2>Hook Relay Admin Sign In</h2>
+        <p class="muted">Enter administrator credentials configured via environment variables.</p>
+        <form id="loginForm">
+            <label>
+                Username
+                <input type="text" id="loginUsername" autocomplete="username" required value="admin">
+            </label>
+            <label>
+                Password
+                <input type="password" id="loginPassword" autocomplete="current-password" required>
+            </label>
+            <p id="loginError" class="error-text hidden"></p>
+            <button type="submit" class="btn btn-primary full-width">Sign In</button>
+        </form>
+    </div>
+</div>
+
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-mark">HR</span>
+        <div>
+            <h1>Hook Relay</h1>
+            <span class="subtitle">Self-Hosted Webhook Relay &amp; Reliable Delivery</span>
+        </div>
+    </div>
+    <div class="topbar-actions">
+        <span id="healthBadge" class="badge badge-neutral">Health: checking…</span>
+        <span id="activeInputPortBadge" class="badge badge-info">Input Port: 8080</span>
+        <button id="runDemoBtn" class="btn btn-primary">Run Live Demo</button>
+        <label class="toggle-inline">
+            <input type="checkbox" id="autoRefreshToggle" checked>
+            Auto-refresh (5s)
+        </label>
+        <button id="refreshBtn" class="btn btn-secondary">Refresh</button>
+        <button id="signOutBtn" class="btn btn-ghost">Sign Out</button>
+    </div>
+</header>
+
+<nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="relays">Relays</button>
+    <button class="tab" data-tab="events">Event Explorer</button>
+    <button class="tab" data-tab="attempts">Delivery Logs</button>
+    <button class="tab" data-tab="dlq">Dead Letter Queue <span id="dlqCountBadge" class="pill">0</span></button>
+    <button class="tab" data-tab="settings">Settings</button>
+</nav>
+
+<main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Secret Banner -->
+    <div id="secretBanner" class="banner hidden">
+        <div>
+            <strong>Relay Secret (shown once):</strong>
+            <code id="secretBannerValue"></code>
+        </div>
+        <div class="banner-actions">
+            <button id="copySecretBtn" class="btn btn-secondary btn-sm">Copy Secret</button>
+            <button id="dismissSecretBtn" class="btn btn-ghost btn-sm">Dismiss</button>
+        </div>
+    </div>
+
+    <!-- Overview Tab -->
+    <section id="tab-overview" class="tab-panel active">
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <span class="kpi-label">Total Relays</span>
+                <strong id="statTotalRelays" class="kpi-value">0</strong>
+                <span class="kpi-sub"><span id="statActiveRelays">0</span> active</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Total Received Events</span>
+                <strong id="statTotalEvents" class="kpi-value">0</strong>
+                <span class="kpi-sub"><span id="statQueueDepth">0</span> in queue</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Pending Events</span>
+                <strong id="statPendingEvents" class="kpi-value">0</strong>
+                <span class="kpi-sub"><span id="statProcessingEvents">0</span> processing · <span id="statRetryEvents">0</span> retrying</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Successful Deliveries</span>
+                <strong id="statDeliveredEvents" class="kpi-value text-success">0</strong>
+                <span class="kpi-sub"><span id="statSuccessfulAttempts">0</span> successful attempts</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Failed / Dead Letter</span>
+                <strong id="statDlqEvents" class="kpi-value text-danger">0</strong>
+                <span class="kpi-sub"><span id="statFailedAttempts">0</span> failed attempts</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Delivery Success Rate</span>
+                <strong id="statSuccessRate" class="kpi-value">100%</strong>
+                <span class="kpi-sub">Workers: <span id="statWorkers">0 / 0</span></span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Relays Tab -->
+    <section id="tab-relays" class="tab-panel">
+        <div class="section-header">
+            <h2>Relay Configurations</h2>
+            <button id="openCreateRelayBtn" class="btn btn-primary">+ Create Relay</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Status</th>
+                    <th>Destination URL</th>
+                    <th>Ingestion Endpoint</th>
+                    <th>Retry / Retention Policy</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="relaysTableBody">
+                <tr><td colspan="6" class="empty-cell">Loading relays…</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Events Tab -->
+    <section id="tab-events" class="tab-panel">
+        <div class="section-header">
+            <h2>Event Explorer</h2>
+            <div class="filters">
+                <input type="search" id="eventFilterSearch" placeholder="Search ID, URL, failure reason…">
+                <select id="eventFilterRelay">
+                    <option value="">All Relays</option>
+                </select>
+                <select id="eventFilterStatus">
+                    <option value="">All Statuses</option>
+                    <option value="PENDING">PENDING</option>
+                    <option value="PROCESSING">PROCESSING</option>
+                    <option value="RETRY_SCHEDULED">RETRY_SCHEDULED</option>
+                    <option value="DELIVERED">DELIVERED</option>
+                    <option value="DEAD_LETTER">DEAD_LETTER</option>
+                </select>
+                <input type="datetime-local" id="eventFilterFrom" title="From (local time)">
+                <input type="datetime-local" id="eventFilterTo" title="To (local time)">
+                <select id="eventSortField" title="Sort by">
+                    <option value="receivedAt">Sort: Received Date</option>
+                    <option value="lastAttemptAt">Sort: Last Attempt Date</option>
+                    <option value="nextAttemptAt">Sort: Next Attempt Date</option>
+                    <option value="deliveredAt">Sort: Delivered Date</option>
+                    <option value="expiresAt">Sort: Expiration Date</option>
+                    <option value="attemptCount">Sort: Attempt Count</option>
+                    <option value="status">Sort: Status</option>
+                </select>
+                <select id="eventSortDir" title="Sort direction">
+                    <option value="desc">Newest / Desc</option>
+                    <option value="asc">Oldest / Asc</option>
+                </select>
+                <button id="applyEventFiltersBtn" class="btn btn-secondary">Search &amp; Sort</button>
+                <button id="resetEventFiltersBtn" class="btn btn-ghost">Reset</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Event ID</th>
+                    <th>Relay</th>
+                    <th class="sortable-th" data-sort-field="status">Status<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="attemptCount">Attempts<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="receivedAt">Received<span class="sort-ind"> ▼</span></th>
+                    <th class="sortable-th" data-sort-field="nextAttemptAt">Next / Delivered<span class="sort-ind"></span></th>
+                    <th>Failure Reason</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="eventsTableBody">
+                <tr><td colspan="8" class="empty-cell">Loading events…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="pagination">
+            <button id="eventsPrevBtn" class="btn btn-secondary btn-sm">Previous</button>
+            <span id="eventsPageInfo" class="muted">Page 1 of 1</span>
+            <button id="eventsNextBtn" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+    </section>
+
+    <!-- Delivery Logs Tab -->
+    <section id="tab-attempts" class="tab-panel">
+        <div class="section-header">
+            <h2>Delivery Attempt Logs</h2>
+            <div class="filters">
+                <input type="search" id="attemptFilterSearch" placeholder="Search Event ID, error, HTTP code…">
+                <select id="attemptFilterRelay">
+                    <option value="">All Relays</option>
+                </select>
+                <select id="attemptFilterOutcome">
+                    <option value="">All Outcomes</option>
+                    <option value="true">Success</option>
+                    <option value="false">Failed</option>
+                </select>
+                <input type="number" id="attemptFilterStatusCode" min="100" max="599" placeholder="HTTP Code" style="width: 110px;">
+                <input type="datetime-local" id="attemptFilterFrom" title="Attempted From">
+                <input type="datetime-local" id="attemptFilterTo" title="Attempted To">
+                <select id="attemptSortField" title="Sort by">
+                    <option value="attemptedAt">Sort: Attempt Date</option>
+                    <option value="completedAt">Sort: Completed Date</option>
+                    <option value="responseDurationMs">Sort: Duration (ms)</option>
+                    <option value="responseStatusCode">Sort: HTTP Status</option>
+                    <option value="attemptNumber">Sort: Attempt #</option>
+                    <option value="successful">Sort: Outcome</option>
+                </select>
+                <select id="attemptSortDir" title="Sort direction">
+                    <option value="desc">Newest / Desc</option>
+                    <option value="asc">Oldest / Asc</option>
+                </select>
+                <button id="applyAttemptFiltersBtn" class="btn btn-secondary">Search &amp; Sort</button>
+                <button id="resetAttemptFiltersBtn" class="btn btn-ghost">Reset</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Event ID</th>
+                    <th class="sortable-th" data-sort-field="attemptNumber">Attempt #<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="successful">Outcome<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="responseStatusCode">HTTP Status<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="responseDurationMs">Duration<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="attemptedAt">Attempted At<span class="sort-ind"> ▼</span></th>
+                    <th>Error Message</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="attemptsTableBody">
+                <tr><td colspan="8" class="empty-cell">Loading delivery logs…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="pagination">
+            <button id="attemptsPrevBtn" class="btn btn-secondary btn-sm">Previous</button>
+            <span id="attemptsPageInfo" class="muted">Page 1 of 1</span>
+            <button id="attemptsNextBtn" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+    </section>
+
+    <!-- DLQ Tab -->
+    <section id="tab-dlq" class="tab-panel">
+        <div class="section-header">
+            <h2>Dead Letter Queue</h2>
+            <div class="filters">
+                <input type="search" id="dlqFilterSearch" placeholder="Search ID, destination, error…">
+                <select id="dlqFilterRelay">
+                    <option value="">All Relays</option>
+                </select>
+                <input type="datetime-local" id="dlqFilterFrom" title="From (local time)">
+                <input type="datetime-local" id="dlqFilterTo" title="To (local time)">
+                <select id="dlqSortField" title="Sort by">
+                    <option value="receivedAt">Sort: Received Date</option>
+                    <option value="lastAttemptAt">Sort: Last Attempt Date</option>
+                    <option value="attemptCount">Sort: Attempt Count</option>
+                    <option value="expiresAt">Sort: Expiration Date</option>
+                </select>
+                <select id="dlqSortDir" title="Sort direction">
+                    <option value="desc">Newest / Desc</option>
+                    <option value="asc">Oldest / Asc</option>
+                </select>
+                <button id="applyDlqFiltersBtn" class="btn btn-secondary">Search &amp; Sort</button>
+                <button id="resetDlqFiltersBtn" class="btn btn-ghost">Reset</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Event ID</th>
+                    <th>Relay</th>
+                    <th>Destination</th>
+                    <th class="sortable-th" data-sort-field="attemptCount">Attempts<span class="sort-ind"></span></th>
+                    <th class="sortable-th" data-sort-field="receivedAt">Received<span class="sort-ind"> ▼</span></th>
+                    <th>Failure Reason</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="dlqTableBody">
+                <tr><td colspan="7" class="empty-cell">No dead-letter events.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="pagination">
+            <button id="dlqPrevBtn" class="btn btn-secondary btn-sm">Previous</button>
+            <span id="dlqPageInfo" class="muted">Page 1 of 1</span>
+            <button id="dlqNextBtn" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+    </section>
+
+    <!-- Settings Tab -->
+    <section id="tab-settings" class="tab-panel">
+        <div class="section-header">
+            <h2>UI Runtime Configuration</h2>
+        </div>
+        <div class="settings-card">
+            <p class="muted">Configure the variable webhook input port, demo target port, and default relay policies directly from the UI without editing environment files.</p>
+            <form id="settingsForm">
+                <div class="form-grid">
+                    <label>
+                        Variable Webhook Input Port (1–65535)
+                        <input type="number" id="settingInputPort" min="1" max="65535" required value="8080">
+                    </label>
+                    <label>
+                        Demo Target Sink Port (1–65535)
+                        <input type="number" id="settingDemoTargetPort" min="1" max="65535" required value="8080">
+                    </label>
+                    <label>
+                        Default Max Attempts
+                        <input type="number" id="settingDefaultMaxAttempts" min="1" required value="5">
+                    </label>
+                    <label>
+                        Default Initial Retry Delay (ms)
+                        <input type="number" id="settingDefaultInitialDelay" min="100" required value="10000">
+                    </label>
+                    <label>
+                        Default Max Retry Delay (ms)
+                        <input type="number" id="settingDefaultMaxDelay" min="1000" required value="1800000">
+                    </label>
+                    <label>
+                        Default Retention Duration (seconds)
+                        <input type="number" id="settingDefaultRetention" min="60" required value="86400">
+                    </label>
+                </div>
+                <p id="settingsFormError" class="error-text hidden"></p>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary">Save Settings</button>
+                </div>
+            </form>
+        </div>
+    </section>
+</main>
+
+<!-- Relay Form Modal -->
+<div id="relayModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3 id="relayModalTitle">Create Relay</h3>
+            <button id="closeRelayModalBtn" class="btn btn-ghost btn-sm">&times;</button>
+        </div>
+        <form id="relayForm">
+            <input type="hidden" id="relayFormId">
+            <div class="form-grid">
+                <label>
+                    Relay Name
+                    <input type="text" id="relayName" required maxlength="255" placeholder="orders-webhook">
+                </label>
+                <label>
+                    Destination URL
+                    <input type="url" id="relayDestinationUrl" required maxlength="2048" placeholder="https://api.example.com/webhooks">
+                </label>
+                <label>
+                    Destination Port Helper (optional)
+                    <input type="number" id="relayDestPort" min="1" max="65535" placeholder="e.g. 8080 or 443">
+                </label>
+                <label>
+                    Generated Input Endpoint (UI Port)
+                    <div id="relayEndpointPreview" class="mono detail-item" style="margin-top: 2px;">—</div>
+                </label>
+                <label>
+                    Max Attempts
+                    <input type="number" id="relayMaxAttempts" min="1" value="5" required>
+                </label>
+                <label>
+                    Initial Retry Delay (ms)
+                    <input type="number" id="relayInitialDelay" min="100" value="10000" required>
+                </label>
+                <label>
+                    Max Retry Delay (ms)
+                    <input type="number" id="relayMaxDelay" min="1000" value="1800000" required>
+                </label>
+                <label>
+                    Retention Duration (seconds)
+                    <input type="number" id="relayRetention" min="60" value="86400" required>
+                </label>
+                <label>
+                    Custom Ingestion Secret (optional, min 16 chars)
+                    <input type="text" id="relaySecret" minlength="16" maxlength="256" placeholder="Auto-generated if blank">
+                </label>
+                <label>
+                    HMAC Signature Header (optional)
+                    <input type="text" id="relaySignatureHeader" maxlength="128" placeholder="X-Hook-Signature-256">
+                </label>
+                <label class="full-span">
+                    HMAC Signature Secret (optional)
+                    <input type="text" id="relaySignatureSecret" maxlength="512" placeholder="Optional HMAC-SHA256 shared secret">
+                </label>
+            </div>
+            <div class="form-checks">
+                <label class="toggle-inline">
+                    <input type="checkbox" id="relayEnabled" checked>
+                    Enabled
+                </label>
+                <label id="rotateSecretWrap" class="toggle-inline hidden">
+                    <input type="checkbox" id="relayRotateSecret">
+                    Rotate ingestion secret
+                </label>
+                <label id="disableSignatureWrap" class="toggle-inline hidden">
+                    <input type="checkbox" id="relayDisableSignature">
+                    Disable HMAC signature verification
+                </label>
+            </div>
+            <p id="relayFormError" class="error-text hidden"></p>
+            <div class="modal-footer">
+                <button type="button" id="cancelRelayModalBtn" class="btn btn-secondary">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Relay</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Live Demo Modal -->
+<div id="demoModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+        <div class="modal-header">
+            <h3>Live Hook Relay Demo</h3>
+            <button id="closeDemoModalBtn" class="btn btn-ghost btn-sm">&times;</button>
+        </div>
+        <div class="section-header" style="margin-bottom: 10px;">
+            <p class="muted" style="margin: 0;">Executes real relays, security guards, retries, and Dead Letter Queue transitions against PostgreSQL.</p>
+            <label class="toggle-inline">
+                Target Port:
+                <input type="number" id="demoTargetPortInput" min="1" max="65535" value="8080" style="width: 96px;">
+            </label>
+        </div>
+        <div id="demoResultsContent" class="detail-body">
+            <p class="muted">Running demo…</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" id="replayDemoDlqBtn" class="btn btn-primary hidden">Replay Demo DLQ Event</button>
+            <button type="button" id="rerunDemoBtn" class="btn btn-secondary">Run Again</button>
+            <button type="button" id="doneDemoModalBtn" class="btn btn-ghost">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Event Detail Modal -->
+<div id="eventModal" class="modal-backdrop modal-top hidden">
+    <div class="modal-card modal-wide">
+        <div class="modal-header">
+            <h3>Event Inspection</h3>
+            <button id="closeEventModalBtn" class="btn btn-ghost btn-sm">&times;</button>
+        </div>
+        <div id="eventDetailContent" class="detail-body">
+            <p class="muted">Loading…</p>
+        </div>
+    </div>
+</div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+logging:
+  level:
+    com.hookrelay: INFO
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN
+
+management:
+  endpoint:
+    health:
+      show-details: when_authorized

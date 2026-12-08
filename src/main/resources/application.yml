@@ -1,0 +1,79 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: hook-relay
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/hookrelay}
+    username: ${SPRING_DATASOURCE_USERNAME:hookrelay}
+    password: ${SPRING_DATASOURCE_PASSWORD:hookrelay_secret}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+
+hookrelay:
+  admin:
+    username: ${HOOKRELAY_ADMIN_USERNAME:admin}
+    password: ${HOOKRELAY_ADMIN_PASSWORD:admin}
+  worker:
+    count: ${HOOKRELAY_WORKERS:10}
+    poll-interval-ms: ${HOOKRELAY_POLL_INTERVAL_MS:1000}
+    lease-seconds: ${HOOKRELAY_LEASE_SECONDS:60}
+    recovery-interval-ms: 15000
+    cleanup-interval-ms: 3600000
+    shutdown-await-seconds: 25
+  http:
+    connect-timeout-ms: ${HOOKRELAY_CONNECT_TIMEOUT_MS:5000}
+    request-timeout-ms: ${HOOKRELAY_REQUEST_TIMEOUT_MS:10000}
+  queue:
+    max-size: ${HOOKRELAY_MAX_QUEUE_SIZE:100000}
+    max-payload-bytes: ${HOOKRELAY_MAX_PAYLOAD_BYTES:1048576}
+  retry:
+    default-max-attempts: ${HOOKRELAY_DEFAULT_MAX_ATTEMPTS:5}
+    default-initial-delay-ms: ${HOOKRELAY_DEFAULT_INITIAL_RETRY_DELAY_MS:10000}
+    default-max-delay-ms: ${HOOKRELAY_DEFAULT_MAX_RETRY_DELAY_MS:1800000}
+    backoff-multiplier: 2.0
+    jitter-factor: 0.2
+  retention:
+    default-pending-seconds: ${HOOKRELAY_DEFAULT_RETENTION_SECONDS:86400}
+    completed-days: ${HOOKRELAY_COMPLETED_RETENTION_DAYS:7}
+    dead-letter-days: ${HOOKRELAY_DLQ_RETENTION_DAYS:30}
+  security:
+    allow-private-destinations: ${HOOKRELAY_ALLOW_PRIVATE_DESTINATIONS:false}
+    rate-limit-requests-per-second: ${HOOKRELAY_RATE_LIMIT_REQUESTS_PER_SECOND:100}
+    rate-limit-burst: ${HOOKRELAY_RATE_LIMIT_BURST:200}
+    max-clock-skew-seconds: 300
+  demo:
+    enabled: ${HOOKRELAY_DEMO_ENABLED:true}
+    local-port: ${SERVER_PORT:8080}
+
+
