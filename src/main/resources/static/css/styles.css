@@ -517,3 +517,10 @@ pre.code-block {
         grid-template-columns: 1fr;
     }
 }
+
+/* Hide unnecessary dashboard controls */
+#healthBadge,
+#activeInputPortBadge,
+#runDemoBtn {
+    display: none !important;
+}
